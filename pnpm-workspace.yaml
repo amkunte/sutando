@@ -1,2 +1,9 @@
 onlyBuiltDependencies:
   - "bodhi-realtime-agent"
+
+allowBuilds:
+  '@discordjs/opus': true
+  '@google/genai': true
+  bodhi-realtime-agent: true
+  esbuild: true
+  protobufjs: true

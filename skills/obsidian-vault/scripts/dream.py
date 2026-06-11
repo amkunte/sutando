@@ -44,7 +44,11 @@ from typing import Iterable
 
 import subprocess
 
-import anthropic
+# NOTE: `anthropic` is imported lazily inside run() (just before first use), not at
+# module top level. The SUTANDO_OBSIDIAN_MIRROR opt-in gate lives in main(); an eager
+# top-level import made non-mirror nodes crash the nightly dream cron with
+# ModuleNotFoundError before the gate could no-op. (`from __future__ import annotations`
+# above keeps the `anthropic.Anthropic` type hints lazy, so this is safe.)
 
 DEFAULT_MODEL = os.environ.get("SUTANDO_DREAM_MODEL", "claude-opus-4-7")
 MAX_TOKENS = 1024
@@ -267,6 +271,8 @@ def run(vault: Path, model: str, dry_run: bool = False) -> int:
         return 0
     pairs = candidate_pairs(notes)
     print(f"[dream] {len(notes)} eligible notes, {len(pairs)} candidate pairs, model={model}", flush=True)
+
+    import anthropic  # lazy: only needed past the SUTANDO_OBSIDIAN_MIRROR gate (see top-of-file note)
 
     client = anthropic.Anthropic()
     # accumulators per-note: stem -> {tier_label: [(other_stem, rationale)]}
