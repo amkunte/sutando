@@ -663,49 +663,49 @@ def below_fold_count(total: int) -> int:
     return max(0, total - prefix)
 
 
+# The statuses health-check.py itself treats as failures, minus "warn" — warns
+# are expected/known and were deliberately excluded from the briefing. Named so
+# it can be diffed against health-check.py's own predicate rather than
+# re-derived from how a status happens to be *rendered*.
+_BRIEFING_FAILURE_STATUSES = frozenset(
+    {"down", "missing", "not_loaded", "fail", "stale", "wedged", "error", "empty"}
+)
+
+
 def get_health_issues() -> "list[str] | None":
     """Failed health items, or None when the check could not run.
 
     Same contract as `get_reminders`: [] means the check ran and found nothing,
     None means it did not run. A timed-out health check returning [] made the
     briefing assert a clean system it had never inspected.
+
+    Selects on `status` from `--json`, never on the rendered glyph. The scrape
+    this replaced tested `"✗" in line`, and health-check.py renders ✗ only for
+    down/missing/not_loaded — so `fail`, `wedged`, `error` and `empty` render as
+    the `~` catch-all and `stale` as `♻`, and none could ever reach the briefing.
     """
     hc = _SRC_DIR / "health-check.py"
     if not hc.exists():
         return None
     try:
         r = subprocess.run(
-            [sys.executable, str(hc)],
+            [sys.executable, str(hc), "--json"],
             capture_output=True, text=True, timeout=30,
             cwd=str(WORKSPACE)
         )
-        issues = []
-        for line in r.stdout.splitlines():
-            if "✗" in line:  # only real failures, not warns (warns are expected/known)
-                # Format: "  ✗ <name>   <status>   <detail>"
-                # Strip the symbol and collapse whitespace
-                clean = re.sub(r'^\s*[✗⚠]\s*', '', line)
-                # Split on 2+ spaces to get name, status, detail
-                parts = re.split(r'\s{2,}', clean.strip())
-                if len(parts) >= 3:
-                    name, status, detail = parts[0], parts[1], parts[2]
-                    issues.append(f"{name}: {detail}")
-                elif parts:
-                    issues.append(parts[0])
-        # A non-zero exit is AMBIGUOUS here and must not be read as failure
-        # alone: health-check.py ends in `sys.exit(1 if issues else 0)`, so
-        # non-zero is its normal way of saying "I found problems" — and those
-        # problems are exactly what this function is for. The crash case is
-        # non-zero WITH nothing parseable (import error, traceback on stderr,
-        # empty stdout): the run produced no verdict at all, so the answer is
-        # "unknown", not "clean".
-        if r.returncode != 0 and not issues:
-            return None
-        # No cap here: the count is what makes a partial list honest, and a cap
-        # applied before the renderer destroys it. synthesize() bounds the prose.
-        return issues
-    except (subprocess.TimeoutExpired, OSError):
+        checks = json.loads(r.stdout).get("checks", [])
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        # ValueError covers json.JSONDecodeError. A crashed run leaves stdout
+        # empty or partial: that is "unknown", not "clean".
         return None
+    issues = []
+    for c in checks:
+        if c.get("status") in _BRIEFING_FAILURE_STATUSES:
+            name, detail = c.get("name", "?"), c.get("detail", "")
+            issues.append(f"{name}: {detail}" if detail else name)
+    # No cap: the count is what makes a partial list honest, and a cap applied
+    # before the renderer destroys it. synthesize() bounds the prose.
+    return issues
 
 
 def synthesize(weather, events, reminders, discord_msgs, pending_qs, health_issues) -> str:
