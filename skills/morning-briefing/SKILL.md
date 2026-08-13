@@ -59,12 +59,25 @@ Compose the briefing as:
 Good morning. Here's your briefing:
 
 📧 Email: [count] unread. [urgent summary]
+🙋 Waiting on you: [named people expecting a reply — see note below; omit the line entirely if none]
 📅 Calendar: [count] meetings today. [next meeting info]
 💬 Discord: [summary of overnight activity]
 📋 Tasks: [pending items]
 🖥️ System: [health status]
 💡 Insight: [behavioral pattern from daily-insight.py, if available]
 ```
+
+**On the `🙋 Waiting on you` line (added 2026-08-13, evidence-based).** A *person* awaiting a
+reply is a different category from "unread mail", and it loses when it competes with newsletters
+for the top-5 email slots. On 2026-08-13 three such messages sat unread and were only found by
+searches run for unrelated reasons: a Bonobos Guideshop GM asking how an order fit, a meeting
+follow-up asking the owner to book a call "next week" (a request that decays), and a beta-access
+grant. None would have appeared in that day's briefing.
+
+Include a person here when the message is **individually addressed and expects a response** —
+a real human, not a no-reply address, not a drip campaign, not a receipt. Name them and say what
+they want in a clause. **Omit the line entirely when there is nobody**, rather than printing
+"none": an empty section trains the eye to skip the whole block.
 
 Deliver via:
 - **Primary: post to the Discord #dailybriefings channel** (owner's request 2026-06-02 — briefs live in their own channel, not DMs). Post directly with the channel id from `state/discord-config.json` → `channels.dailybriefings`:
