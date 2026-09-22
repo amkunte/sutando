@@ -44,6 +44,16 @@ If a single order had multiple items returned (e.g. a gift-card bundle), use ear
 
 ## Dedupe and merge
 
+**Match Shipped/Delivered emails to an order by the `Order #` in the BODY, never by the subject
+line.** Amazon's subjects are category counts, not identifiers, so they collide: on 2026-09-20 two
+unrelated orders both produced `Shipped: 1 Electronics item`, and a single confirmation email
+carried TWO order numbers (`111-9576444-5301055` and `111-5732897-0784236`) under one
+`Ordered: 5 Electronics, Device Accessories, and other items` subject. Subject-matching therefore
+filed a delivery against the wrong order and left a fully-delivered order sitting at `ordered`.
+Record every order number you see in the order's `note`, and reuse it as the join key on later
+scans. Cross-check with the shipment email's own ETA line — a "Arriving September 30 - October 9"
+package cannot be the one a Sep 21 delivery email refers to.
+
 Group by `(item-title, channel, ordered_date)`. For each group:
 - `ordered_date`: from the "Ordered:" email (or first email seen)
 - `shipped_date`: from the latest "Shipped:" email; null if not yet shipped
