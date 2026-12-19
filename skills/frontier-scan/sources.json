@@ -28,7 +28,7 @@
     {
       "name": "Nous Research / Hermes",
       "kind": "github",
-      "repo": "NousResearch/Hermes-Function-Calling",
+      "repo": "NousResearch/hermes-agent",
       "why_track": "Hermes 'Jeepa' auto-skill loop inspired skill-synth; watch for new agent/skill tooling."
     },
     {

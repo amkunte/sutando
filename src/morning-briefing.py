@@ -874,17 +874,28 @@ def main():
     # Synthesize
     narrative = synthesize(weather, events, reminders, discord_msgs, pending_qs, health_issues, wire)
 
+    # --stdout-only: print the briefing but do NOT write the results/ deliverable.
+    # Mirrors friction-detector.py's flag for the same defect: the /morning-briefing
+    # skill folds this output into ONE #dailybriefings post, and without the flag the
+    # bridge also polls results/ and delivers a second, script-only DM.
+    stdout_only = "--stdout-only" in sys.argv
+
     # Write voice result
     ts = int(time.time() * 1000)
     result_file = RESULTS_DIR / f"proactive-morning-{ts}.txt"
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    if not stdout_only:
+        RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     # Privacy: the briefing carries calendar + email — private data that must
     # go to the owner's DM only. The `[dm-only]` marker forces DM delivery and
     # suppresses any `[channel:]` redirect at the bridge, so this can never be
     # posted to a shared channel (result_markers.parse_markers). The marker is
     # stripped before delivery/voice, so the owner never sees it.
-    result_file.write_text(f"[dm-only]\n{narrative}")
-    print(f"  → {result_file.name}")
+    if not stdout_only:
+        result_file.write_text(f"[dm-only]\n{narrative}")
+    print(f"  → {result_file.name}" if not stdout_only
+          else "  → (stdout-only; no deliverable written)")
+    if stdout_only:
+        print(narrative)
 
     # Mark as done today
     STATE_DIR.mkdir(parents=True, exist_ok=True)

@@ -2696,6 +2696,86 @@ def check_memory_index_integrity() -> "dict | None":
             "detail": "; ".join(parts) + _corpus_note()}
 
 
+def check_workspace_vault_commit() -> dict:
+    """Is the vault actually RECEIVING commits, or only being fetched?
+
+    `check_memory_sync` reads `.git/FETCH_HEAD` mtime, so it answers "did a
+    fetch happen". On 2026-09-26 the workspace repo had no `user.email`, every
+    `git commit` in `sync-workspace.sh:_commit_local_pre_pull` died with
+    "unable to auto-detect email address", the script went on to push (a no-op)
+    and printed "pushed to <branch>" each time. Fetch stayed fresh throughout,
+    so that probe reported ok for 14.1h while nothing was backed up and 6 files
+    sat staged. Fetch freshness and commit freshness are different facts.
+
+    Dirty is normal right after a write, so only a tree that stays dirty across
+    several sync ticks is evidence; the threshold sits well above the */5 period.
+    """
+    name = "workspace-vault-commit"
+    ws = WORKSPACE_DIR
+    if not (ws / ".git").exists():
+        return {"name": name, "status": "ok", "detail": "workspace is not a git repo — nothing to commit"}
+    git = shutil.which("git")
+    if not git:
+        return {"name": name, "status": "ok", "detail": "git not on PATH — skipped"}
+
+    def _git(*a):
+        try:
+            r = subprocess.run([git, "-C", str(ws), *a], capture_output=True,
+                               text=True, timeout=20)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    # An unset identity is the failure ITSELF, not a symptom: report it even
+    # while the tree is momentarily clean, because the next write cannot commit.
+    email = _git("config", "user.email")
+    if not email:
+        return {"name": name, "status": "warn",
+                "detail": "workspace repo has no user.email, so every sync-workspace "
+                          "commit fails ('unable to auto-detect email address') while the "
+                          "script still prints 'pushed' — set it with "
+                          f"`git -C {ws} config user.email <you@example.com>`"}
+
+    # Ask for PATHS, never `status --porcelain`: its meaning lives in a
+    # fixed-width XY prefix, and `_git` strips its output, so a leading-space
+    # status (" M file") loses a column and every slice is off by one. That
+    # silently mis-sliced every path into a stat failure and reported 0.0h.
+    tracked = _git("diff", "--name-only", "HEAD")
+    untracked = _git("ls-files", "--others", "--exclude-standard")
+    if tracked is None and untracked is None:
+        return {"name": name, "status": "ok", "detail": "git status unavailable — skipped"}
+    dirty = [x for x in ((tracked or "") + "\n" + (untracked or "")).splitlines() if x.strip()]
+    if not dirty:
+        return {"name": name, "status": "ok",
+                "detail": f"vault tree clean; committing as {email}"}
+
+    # Age of the OLDEST dirty path. A file edited seconds ago proves nothing;
+    # one unchanged for hours means no tick has committed it.
+    ages = []
+    for rel in dirty:
+        try:
+            ages.append((time.time() - (ws / rel).stat().st_mtime) / 3600)
+        except OSError:
+            continue
+    if not ages:
+        # A 0.0 here would read as "just written" — the safest state — when in
+        # fact nothing was measured. Say so instead of inventing a number.
+        return {"name": name, "status": "warn",
+                "detail": f"{len(dirty)} uncommitted path(s) in the vault tree but none could "
+                          f"be stat'd, so their age is UNKNOWN — cannot tell a fresh write from "
+                          f"a sync that stopped committing; inspect `git -C {ws} status`"}
+    oldest_h = max(ages)
+    if oldest_h > WORKSPACE_DIRTY_WARN_HOURS:
+        return {"name": name, "status": "warn",
+                "detail": f"{len(dirty)} uncommitted path(s) in the vault tree, oldest "
+                          f"{oldest_h:.1f}h old (> {WORKSPACE_DIRTY_WARN_HOURS}h) — sync-workspace "
+                          f"is fetching but not committing, so these are NOT backed up; run "
+                          f"`bash scripts/sync-workspace.sh` and read its commit step"}
+    return {"name": name, "status": "ok",
+            "detail": f"{len(dirty)} uncommitted path(s), oldest {oldest_h:.1f}h — "
+                      f"within the normal window between sync ticks"}
+
+
 def check_memory_sync() -> dict:
     """Verify memory sync is configured and has run recently.
 
@@ -7426,6 +7506,8 @@ DISK_FAIL_GIB = 2.0
 
 
 DAILY_LATE_TOLERANCE_MIN = 15
+#: Dirty longer than this means no sync tick committed it (period is */5).
+WORKSPACE_DIRTY_WARN_HOURS = 2
 DAILY_MISS_GRACE_MIN = 60
 # Past this, a daily job's silence means the probe stopped matching its output,
 # not that the job is late; scoring a dead corpus asserts more than was measured.
@@ -13001,6 +13083,8 @@ def run_all_checks() -> list[dict]:
 
     # Memory sync
     checks.append(check_memory_sync())
+    # Does the vault receive COMMITS, not just fetches (2026-09-26 incident)
+    checks.append(check_workspace_vault_commit())
 
     # Per-host subtree freshness (hosts/<host>/ stopped syncing?)
     checks.append(check_host_subtrees())
